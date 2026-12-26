@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Business Manager Pro</title>
+<style>
+:root{--ink:#10213d;--bg:#eef2f8;--line:#d5deec;--blue:#1d4ed8;--navy:#0d1f45}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-wrap:wrap;min-height:100vh}
+nav{flex:1 0 190px;background:var(--navy);padding:14px;display:flex;flex-direction:column;gap:4px}
+nav b{color:#fff;font-size:19px;padding:6px 10px 14px}nav button{background:none;text-align:left}
+button{border:0;border-radius:6px;background:var(--blue);color:#fff;padding:8px 13px;font:inherit;cursor:pointer}
+nav button.on{background:var(--blue)}button.red{background:#b91c1c}
+main{flex:999 1 320px;min-width:0;padding:18px}
+section{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:14px;overflow-x:auto}
+h2,h3{margin:0 0 10px}input,select{font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px;margin:0 6px 8px 0;max-width:100%}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}th{background:#f3f6fb}
+.row{display:flex;flex-wrap:wrap;gap:30px}.big{font-size:23px;font-weight:700}
+@media print{nav,.noprint{display:none}body{background:#fff}section{border:0}}
+</style></head><body>
+<nav id="nav"></nav><main id="app"></main>
+<script>
+const KEY='bm-data-v1', blank=()=>({products:[],sales:[],payments:[],dues:[],expenses:[],workers:[],wentries:[]});
+let db=blank(), locked=false, tab='Dashboard', cart=[], open=null, who=null, names=[], q={t:'',from:'',to:''}, bd='', wk=null, find='';
+try{const s=localStorage.getItem(KEY);if(s)db=Object.assign(blank(),JSON.parse(s))}catch(e){locked=true;alert('Saved data could not be read. Nothing will be saved, to protect it.')}
+const save=()=>{if(locked)return;try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Save failed. Download a backup now.')}};
+const $=id=>document.getElementById(id), num=id=>Number($(id).value)||0, val=id=>$(id).value.trim();
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const r2=n=>Math.round(n*100)/100, rs=n=>'Rs. '+r2(n).toLocaleString('en-PK');
+const day=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi'}).format(new Date()).replace(/\//g,'-');
+const iso=d=>d.split('-').reverse().join('-'), live=a=>a.filter(x=>!x.void), sum=(a,f)=>r2(a.reduce((t,x)=>t+f(x),0));
+const table=(h,r)=>'<table><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+(r.length?r.map(c=>'<tr>'+c.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="'+h.length+'">No records yet</td></tr>')+'</table>';
+const box=(t,b,c='')=>'<section class="'+c+'">'+(t?'<h3>'+t+'</h3>':'')+b+'</section>';
+const inp=(id,ph,type='text',v='')=>'<input id="'+id+'" type="'+type+'" placeholder="'+ph+'" value="'+esc(v)+'"'+(type==='number'?' min="0" step="any"':'')+'>';
+const btn=(t,js,c='')=>'<button class="'+c+'" onclick="'+js+'">'+t+'</button>';
+function fix(n){const all=[...db.sales,...db.payments,...db.dues].map(x=>x.customer).filter(Boolean);return all.find(x=>x.toLowerCase()===n.toLowerCase())||n}
+function ledger(n){const e=[];
+ live(db.dues).filter(d=>d.customer===n).forEach(d=>e.push({d,text:'Old balance '+esc(d.note),debit:d.amount,credit:0,list:'dues'}));
+ live(db.sales).filter(s=>s.customer===n).forEach(s=>e.push({d:s,text:'Bill #'+s.no,debit:s.total,credit:s.received}));
+ live(db.payments).filter(p=>p.customer===n).forEach(p=>e.push({d:p,text:'Payment '+esc(p.method)+' '+esc(p.note),debit:0,credit:p.amount,list:'payments'}));
+ e.sort((a,b)=>iso(a.d.date).localeCompare(iso(b.d.date))||(a.d.ts||0)-(b.d.ts||0));
+ let bal=0;e.forEach(x=>x.bal=bal=r2(bal+x.debit-x.credit));return e}
+const balance=n=>{const e=ledger(n);return e.length?e[e.length-1].bal:0};
+const customers=()=>[...new Set([...db.sales,...db.payments,...db.dues].map(x=>x.customer).filter(Boolean))];
+const custList=()=>'<datalist id="cl">'+customers().map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist>';
+const custInput=()=>'<input id="cust" list="cl" placeholder="Customer name">'+custList();
+
+const dateInp=(v,extra='')=>'<label>Date <input id="dt" type="date" value="'+(v||iso(day()))+'" max="'+iso(day())+'" '+extra+'></label> ';
+const badDate=()=>val('dt')>iso(day())&&(alert('Date cannot be in the future.'),true);
+const views={
+Dashboard(){const s=live(db.sales),t=s.filter(x=>x.date===day()),exp=r2(sum(live(db.expenses),x=>x.amount)+sum(live(db.wentries).filter(x=>x.type==='salary'),x=>x.amount)),gross=sum(s,x=>x.total-x.cost);
+ const stat=(a,v)=>'<div>'+a+'<div class="big">'+v+'</div></div>';
+ return box('',[stat("Today's sales",rs(sum(t,x=>x.total))),stat('Total sales',rs(sum(s,x=>x.total))),stat('Customers owe you',rs(sum(customers(),n=>Math.max(balance(n),0)))),stat('Stock value',rs(sum(db.products,p=>p.qty*p.cost))),stat('Gross profit',rs(gross)),stat('Expenses',rs(exp)),stat('Net profit',rs(gross-exp))].join(''),'row')+box('Low stock (5 or less)',table(['Product','Stock'],db.products.filter(p=>p.qty<=5).map(p=>[esc(p.name),p.qty])))},
+Billing(){return box('New bill','<select id="item" onchange="$(\'rate\').value=db.products[this.value].price">'+db.products.map((p,i)=>'<option value="'+i+'">'+esc(p.name)+' ('+p.qty+')</option>').join('')+'</select>'+inp('n','Qty','number',1)+inp('rate','Rate','number',db.products[0]?.price??'')+btn('Add item','addItem()'))+box('',table(['Item','Qty','Rate','Total',''],cart.map((c,i)=>[esc(c.name),c.qty,rs(c.price),rs(c.qty*c.price),btn('Remove','cart.splice('+i+',1);render()','red')]))+'<p class="big">Subtotal '+rs(sum(cart,c=>c.qty*c.price))+'</p>'+dateInp(bd,'onchange="bd=this.value"')+custInput()+inp('disc','Discount','number')+inp('rec','Amount received','number')+'<select id="method"><option>Cash</option><option>Bank</option><option>Easypaisa</option><option>JazzCash</option></select>'+btn('Save bill','saveBill()'))},
+Bills(){if(open){const s=open;return box('Bill #'+s.no+(s.void?' (CANCELLED)':''),'<p>Date: '+s.date+'<br>Customer: '+esc(s.customer||'Walk-in')+'</p>'+table(['Item','Qty','Rate','Total'],s.items.map(c=>[esc(c.name),c.qty,rs(c.price),rs(c.qty*c.price)]))+'<p>Discount: '+rs(sum(s.items,c=>c.qty*c.price)-s.total)+'<br><b>Total: '+rs(s.total)+'</b><br>Received: '+rs(s.received)+' '+esc(s.method)+'</p><div class="noprint">'+btn('Print','print()')+' '+btn('Back','open=null;render()')+' '+(s.void?'':btn('Cancel bill','cancelBill('+s.no+')','red'))+'</div>')}
+ const list=db.sales.filter(s=>(s.no+' '+s.customer+' '+s.items.map(i=>i.name).join(' ')).toLowerCase().includes(q.t.toLowerCase())&&(!q.from||iso(s.date)>=q.from)&&(!q.to||iso(s.date)<=q.to)).reverse();
+ return box('All bills',inp('qt','Bill no, customer or item','text',q.t)+inp('qf','From','date',q.from)+inp('qe','To','date',q.to)+btn('Search',"q={t:val('qt'),from:val('qf'),to:val('qe')};render()")+table(['No','Date','Customer','Items (qty × rate)','Total','Received',''],list.map(s=>[s.no,s.date,esc(s.customer||'Walk-in'),s.items.map(i=>esc(i.name)+' ('+i.qty+' × '+i.price+')').join('<br>'),rs(s.total)+(s.void?' CANCELLED':''),rs(s.received),btn('Open','open=db.sales['+(s.no-1)+'];render()')])))},
+Customers(){names=customers();
+ if(who)return box(esc(who)+': balance '+rs(balance(who)),table(['Date','Detail','Debit (bill)','Credit (paid)','Balance',''],ledger(who).map(e=>[e.d.date,e.text,rs(e.debit),rs(e.credit),rs(e.bal),e.list?'<span class="noprint">'+btn('Delete',"voidEntry('"+e.list+"',"+db[e.list].indexOf(e.d)+')','red')+'</span>':'']))+'<p class="noprint">'+btn('Print statement','print()')+' '+btn('Back','who=null;render()')+'</p>');
+ return box('Add payment or old balance (no bill needed)',dateInp()+custInput()+inp('amt','Amount','number')+'<select id="method"><option>Cash</option><option>Bank</option><option>Easypaisa</option><option>JazzCash</option></select>'+inp('note','Note')+'<br>'+btn('Payment received','entry(1)')+' '+btn('Add old balance (udhaar)','entry(0)','red'))+box('Customer accounts (minus means advance)',table(['Customer','Balance',''],names.map((n,i)=>[esc(n),rs(balance(n)),btn('Open account','who=names['+i+'];render()')])))},
+Products(){return box('Search item','<input type="search" style="width:100%" placeholder="Item name or code" value="'+esc(find)+'" oninput="find=this.value;$(\'found\').innerHTML=results()"><div id="found">'+results()+'</div>')+box('Add product or new stock',dateInp()+inp('code','Code')+inp('name','Name')+inp('cost','Purchase rate','number')+inp('price','Sale rate','number')+inp('qty','Quantity','number')+btn('Save product','addProduct()'))+box('Stock',table(['Code','Name','Purchase','Sale','Stock'],db.products.map(p=>[esc(p.code),esc(p.name),rs(p.cost),rs(p.price),p.qty])))+box('Stock entries',table(['Date','Item','Qty added','Purchase rate'],[...(db.stock||[])].sort((a,b)=>iso(b.date).localeCompare(iso(a.date))).map(x=>[x.date,esc(x.name),x.qty,rs(x.cost)])))},
+Expenses(){return box('Add expense',dateInp()+inp('what','Rent, bijli, transport...')+inp('amt','Amount','number')+btn('Save expense','addExpense()'))+box('',table(['Date','Detail','Amount',''],db.expenses.map((x,i)=>x.void?null:[x.date,esc(x.what),rs(x.amount),btn('Delete',"voidEntry('expenses',"+i+')','red')]).filter(Boolean).reverse()))},
+Workers(){if(wk!==null){const w=db.workers[wk];let b=0;
+ return box(esc(w.name)+' (salary '+rs(w.salary)+')','<p class="big">'+wText(wBal(w.name))+'</p><div class="noprint">'+dateInp()+inp('wamt','Amount','number')+inp('note','Note')+'<br>'+btn('Add month salary','wEntry(\'salary\')')+' '+btn('Give advance','wEntry(\'advance\')','red')+' '+btn('Pay salary','wEntry(\'paid\')')+'<p>For month salary, leave amount empty to use the monthly salary.</p></div>')+box('Account',table(['Date','Detail','Amount','Balance',''],wEntries(w.name).map(x=>{b=r2(b+(x.type==='salary'?x.amount:-x.amount));return[x.date,label[x.type]+' '+esc(x.note),rs(x.amount),rs(b),'<span class="noprint">'+btn('Delete',"voidEntry('wentries',"+db.wentries.indexOf(x)+')','red')+'</span>']}))+'<p class="noprint">'+btn('Print','print()')+' '+btn('Back','wk=null;render()')+'</p>')}
+ return box('Add worker',inp('wname','Worker name')+inp('wsal','Monthly salary','number')+btn('Save worker','addWorker()'))+box('Workers',table(['Name','Monthly salary','Balance',''],db.workers.map((w,i)=>[esc(w.name),rs(w.salary),wText(wBal(w.name)),btn('Open account','wk='+i+';render()')])))},
+Backup(){return box('Backup','<p>Data is saved only in this browser. Download a backup every day.</p>'+btn('Download backup','backup()')+'<p>Restore: <input type="file" accept=".json" onchange="restore(this.files[0])"></p>')}
+};
+function results(){const t=find.trim().toLowerCase();if(!t)return 'Type a name or code to see the quantity.';
+ return table(['Item','Code','Quantity','Sale rate','Status'],db.products.filter(p=>(p.name+' '+p.code).toLowerCase().includes(t)).map(p=>[esc(p.name),esc(p.code),'<span class="big">'+p.qty+'</span>',rs(p.price),p.qty<=0?'Out of stock':p.qty<=5?'Low stock':'Available']))}
+const wEntries=n=>live(db.wentries).filter(x=>x.worker===n).sort((a,b)=>iso(a.date).localeCompare(iso(b.date))||a.ts-b.ts);
+const wBal=n=>sum(wEntries(n),x=>x.type==='salary'?x.amount:-x.amount);
+const wText=b=>b<0?'Advance with worker: '+rs(-b):'To be paid: '+rs(b);
+const label={salary:'Salary added',advance:'Advance given',paid:'Salary paid'};
+function addWorker(){const name=val('wname'),salary=r2(num('wsal'));if(!name||salary<=0)return alert('Enter name and monthly salary.');
+ if(db.workers.some(w=>w.name.toLowerCase()===name.toLowerCase()))return alert('This worker already exists.');db.workers.push({name,salary});save();render()}
+function wEntry(type){if(badDate())return;const w=db.workers[wk],amount=r2(num('wamt')||(type==='salary'?w.salary:0));if(amount<=0)return alert('Enter an amount.');
+ const d=val('dt')?iso(val('dt')):day();
+ if(type==='salary'&&wEntries(w.name).some(x=>x.type==='salary'&&x.date.slice(3)===d.slice(3))&&!confirm('Salary for this month is already added. Add again?'))return;
+ db.wentries.push({worker:w.name,type,amount,note:val('note'),...stamp()});save();render()}
+const stamp=()=>{const v=val('dt');return{date:v?iso(v):day(),ts:Date.now()}};
+function entry(isPay){if(badDate())return;const n=val('cust'),amount=r2(num('amt'));if(!n||amount<=0)return alert('Enter customer name and amount.');
+ const c=fix(n);if(isPay&&amount>balance(c)&&!confirm('This is more than the balance. Save the extra as advance?'))return;
+ db[isPay?'payments':'dues'].push({customer:c,amount,note:val('note'),method:isPay?$('method').value:'',...stamp()});save();render()}
+function voidEntry(list,i){if(!confirm('Delete this entry?'))return;db[list][i].void=true;save();render()}
+function addExpense(){if(badDate())return;const what=val('what'),amount=r2(num('amt'));if(!what||amount<=0)return alert('Enter detail and amount.');db.expenses.push({what,amount,...stamp()});save();render()}
+function addProduct(){if(badDate())return;const code=val('code'),name=val('name'),cost=num('cost'),price=num('price'),qty=num('qty');
+ if(!code||!name||cost<0||price<0||qty<0)return alert('Enter code, name and valid numbers.');
+ const p=db.products.find(x=>x.code===code);
+ if(p){if(p.name!==name&&!confirm('Code already used by '+p.name+'. Update it?'))return;if(qty)p.cost=(p.qty*p.cost+qty*(cost||p.cost))/(p.qty+qty);p.qty+=qty;p.name=name;if(price)p.price=price}
+ else db.products.push({code,name,cost,price,qty});if(qty)(db.stock??=[]).push({code,name,qty,cost:cost||p?.cost||0,...stamp()});save();render()}
+function addItem(){const p=db.products[$('item').value],n=num('n'),price=num('rate');if(!p||n<=0||price<0)return;
+ if(sum(cart.filter(c=>c.code===p.code),c=>c.qty)+n>p.qty)return alert('Not enough stock.');
+ cart.push({code:p.code,name:p.name,price,cost:p.cost,qty:n});render()}
+function saveBill(){if(badDate())return;const total=r2(sum(cart,c=>c.qty*c.price)-num('disc')),received=r2(num('rec')),n=val('cust'),customer=n&&fix(n);
+ if(!cart.length||num('disc')<0||total<0||received<0)return alert('Check the items and amounts.');
+ if(!customer&&received!==total)return alert('For udhaar, enter the customer name. A walk-in pays exactly '+rs(total));
+ cart.forEach(c=>db.products.find(p=>p.code===c.code).qty-=c.qty);
+ const s={no:db.sales.length+1,customer,total,received,method:$('method').value,cost:sum(cart,c=>c.qty*c.cost),items:cart,...stamp()};
+ db.sales.push(s);cart=[];bd='';save();open=s;tab='Bills';render()}
+function cancelBill(no){const s=db.sales[no-1];if(!confirm('Cancel this bill? Stock comes back. Money received on it is treated as returned.'))return;
+ s.items.forEach(c=>{const p=db.products.find(p=>p.code===c.code);if(p){p.cost=(p.qty*p.cost+c.qty*c.cost)/(p.qty+c.qty);p.qty+=c.qty}});s.void=true;save();render()}
+function backup(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)]));a.download='backup-'+day()+'.json';a.click()}
+function restore(f){if(!f)return;f.text().then(t=>{const d=JSON.parse(t);if(!['products','sales','payments'].every(k=>Array.isArray(d[k])))throw 0;
+ if(!confirm('Replace all current data with this backup?'))return;db=Object.assign(blank(),d);locked=false;cart=[];open=who=wk=null;save();render()}).catch(()=>alert('This is not a valid backup file.'))}
+function render(){$('nav').innerHTML='<b>Business Manager</b>'+Object.keys(views).map(v=>'<button class="'+(v===tab?'on':'')+'" onclick="tab=\''+v+'\';open=who=wk=null;render()">'+v+'</button>').join('');$('app').innerHTML=views[tab]()}
+render();
+</script></body></html>
